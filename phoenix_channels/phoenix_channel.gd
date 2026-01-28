@@ -109,7 +109,7 @@ func push(event : String, payload : Dictionary = {}) -> bool:
 	if not can_push(event):
 		return false
 
-	# todo: start timeout
+	# TODO: start timeout
 	
 	var ref = _socket.make_ref()
 	_pending_refs[ref] = event
