@@ -164,7 +164,7 @@ func compose_message(event: String, payload: Dictionary = {}, topic: String = TO
 
 func push(message: PhoenixMessage) -> void:
 	var dict = message.to_dictionary()
-	if can_push(dict.event): _socket.send_text(JSON.new().stringify(dict))
+	if can_push(dict.event): _socket.send_text(JSON.stringify(dict))
 
 func make_ref() -> String:
 	_ref = _ref + 1

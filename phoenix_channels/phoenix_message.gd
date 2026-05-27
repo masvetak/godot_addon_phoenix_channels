@@ -1,4 +1,4 @@
-class_name PhoenixMessage extends Node
+class_name PhoenixMessage extends RefCounted
 
 const NO_REPLY_REF: String = ""
 const GLOBAL_JOIN_REF: String = ""

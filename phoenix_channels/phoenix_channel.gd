@@ -8,6 +8,7 @@ signal on_close(params)
 enum ChannelStates {CLOSED, ERRORED, JOINED, JOINING, LEAVING}
 
 const DEFAULT_REJOIN_AFTER_SECONDS: Array = [1, 2, 5, 10]
+const DEFAULT_PENDING_REF_TIMEOUT_MS: int = 30000
 const TOPIC_PHOENIX: String = "phoenix"
 const STATUS = {
 	ok = "ok",
@@ -33,6 +34,7 @@ var _joined_once: bool = false
 var _socket: PhoenixSocket = null
 var _join_ref: String = ""
 var _pending_refs: Dictionary = {}
+var _pending_ref_times: Dictionary = {}
 
 var _rejoin_timer: Timer = null
 var _should_rejoin_until_connected: bool = false
@@ -56,6 +58,7 @@ func _init(socket: PhoenixSocket, topic: String, params : Dictionary = {}, prese
 	self.add_child(_rejoin_timer)
 	
 func _exit_tree():
+	_clear_pending_refs()
 	var _success = leave()
 	
 	"""
@@ -99,6 +102,7 @@ func join() -> bool:
 func close(params := {}, should_rejoin := false):
 	_joined_once = false
 	_state = ChannelStates.CLOSED
+	_clear_pending_refs()
 	if _presence: _presence.clear()
 	emit_signal("on_close", params)
 	
@@ -109,10 +113,11 @@ func push(event : String, payload : Dictionary = {}) -> bool:
 	if not can_push(event):
 		return false
 
-	# TODO: start timeout
-	
+	_cleanup_expired_pending_refs()
+
 	var ref = _socket.make_ref()
 	_pending_refs[ref] = event
+	_pending_ref_times[ref] = Time.get_ticks_msec()
 	_socket.push(_socket.compose_message(event, payload, _topic, ref, _join_ref))
 	return true
 
@@ -177,6 +182,7 @@ func trigger(message : PhoenixMessage):
 				if pending_event:
 					event = pending_event
 					var _success = _pending_refs.erase(message.get_ref())
+					_pending_ref_times.erase(message.get_ref())
 
 			if event != CHANNEL_EVENTS.leave:
 				emit_signal("on_event", event, message.get_response(), status)
@@ -187,6 +193,7 @@ func trigger(message : PhoenixMessage):
 
 func _error(error):
 	_state = ChannelStates.ERRORED
+	_clear_pending_refs()
 	if _presence: _presence.clear()
 	emit_signal("on_error", error)
 	
@@ -239,4 +246,23 @@ func _get_pending_ref(ref):
 func _on_Timer_timeout():
 	if _should_rejoin_until_connected:
 		if not _joined_once:
+			_cleanup_expired_pending_refs()
 			var _success = _rejoin()
+
+func _cleanup_expired_pending_refs() -> void:
+	if _pending_ref_times.is_empty():
+		return
+
+	var now := Time.get_ticks_msec()
+	var refs_to_delete: Array = []
+	for ref in _pending_ref_times.keys():
+		if now - int(_pending_ref_times[ref]) >= DEFAULT_PENDING_REF_TIMEOUT_MS:
+			refs_to_delete.append(ref)
+
+	for ref in refs_to_delete:
+		_pending_refs.erase(ref)
+		_pending_ref_times.erase(ref)
+
+func _clear_pending_refs() -> void:
+	_pending_refs.clear()
+	_pending_ref_times.clear()
